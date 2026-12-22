@@ -1,0 +1,423 @@
+{
+  "name": "BenchOps 01 — Inbound Lead Capture & AI Qualifier",
+  "nodes": [
+    {
+      "id": "763ecc13-1d45-4aa7-b262-2700bcbdb82d",
+      "name": "Setup Guide — Workflow 01",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## BenchOps 01: Inbound Lead Capture & AI Qualifier\n**What it does:** Receives website/Tally/Typeform lead submissions via Webhook, scores fit (0–100) using AI against your agency ICP, logs to Notion Leads Pipeline, alerts Slack for Hot Leads (>=75), and creates a personalized Gmail draft reply.\n\n### Setup Checklist (5 Minutes)\n1. **Webhook:** Copy the Production URL from `Receive Lead Webhook` and paste into your form tool (Tally, Typeform, Webflow, Framer).\n2. **OpenAI Credential:** Create a Header Auth credential named `OpenAI API Key` with Name: `Authorization` and Value: `Bearer sk-...`. (Swap URL to Anthropic if using Claude.)\n3. **Notion:** Connect your Notion token and replace `REPLACE_WITH_LEADS_DATABASE_ID` with your `01-Leads-Pipeline` database ID.\n4. **Slack & Gmail:** Connect Slack (set channel e.g. `#sales-leads`) and Gmail OAuth2.\n5. **Test:** Send the `workflow_01` payload from `sample-webhook-payloads.json`.",
+        "height": 300,
+        "width": 520,
+        "color": 4
+      }
+    },
+    {
+      "id": "0cc1623b-2c2e-4865-aabb-51e04373bcce",
+      "name": "Receive Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "ea69f1f9-eb8b-4f99-b904-0f9be63713d2",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "benchops/lead-capture",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "dbc4d8f8-10fb-49ed-a14f-c8bef3b334d2",
+      "name": "Normalize Lead Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bace0c4d-0127-4051-8b80-250f6e19989a",
+              "name": "full_name",
+              "value": "={{ $json.body.name || $json.body.full_name || 'Unknown Lead' }}",
+              "type": "string"
+            },
+            {
+              "id": "bdcfd07e-78ca-4452-98d8-91fc3b6e45b9",
+              "name": "email",
+              "value": "={{ $json.body.email || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "715f8fbf-d806-4232-b793-901ee6406681",
+              "name": "company",
+              "value": "={{ $json.body.company || 'Unknown Company' }}",
+              "type": "string"
+            },
+            {
+              "id": "c17a5abb-5db0-4d21-bb8f-60f8be5499e6",
+              "name": "website",
+              "value": "={{ $json.body.website || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "5eeb13a6-cacb-4ae9-b793-7b5922be31e0",
+              "name": "budget",
+              "value": "={{ $json.body.budget || 'Not specified' }}",
+              "type": "string"
+            },
+            {
+              "id": "2791e2dd-b1d7-402d-8202-f1b839b79a92",
+              "name": "timeline",
+              "value": "={{ $json.body.timeline || 'Not specified' }}",
+              "type": "string"
+            },
+            {
+              "id": "f9483d4f-12b0-44ca-b226-99a9d51f660a",
+              "name": "project_summary",
+              "value": "={{ $json.body.project_summary || $json.body.message || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "415edbdb-5d27-4c15-af98-bb897df486c7",
+              "name": "source",
+              "value": "={{ $json.body.source || 'Website Form' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dc697db2-4854-460a-bbee-f663f321df27",
+      "name": "AI Qualify & Score Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_OPENAI_HEADER_CREDENTIAL_ID",
+          "name": "OpenAI API Key (Header Auth: Authorization = Bearer sk-...)"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"gpt-4o-mini\", temperature: 0.2, response_format: { type: \"json_object\" }, messages: [ { role: \"system\", content: \"You are an agency sales operations analyst. Evaluate the inbound lead against a B2B agency ICP (ideal budget >= $3,000/mo or $5,000+ project, clear business problem, realistic timeline). Return ONLY valid JSON with keys: score (integer 0-100), tier ('Hot' | 'Warm' | 'Nurture'), fit_reason (string, 2 sentences), red_flags (array of strings), recommended_service (string), draft_reply_subject (string), draft_reply_body (string, concise 4-5 sentence personal reply asking for a 15-min call).\" }, { role: \"user\", content: `Lead: ${$json.full_name} (${$json.email}) at ${$json.company} (${$json.website}). Budget: ${$json.budget}. Timeline: ${$json.timeline}. Summary: ${$json.project_summary}` } ] }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "9fa54d7e-4f76-419b-8207-0990e9708971",
+      "name": "Parse AI Qualification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const lead = $('Normalize Lead Payload').item.json;\nconst raw = $input.item.json.choices?.[0]?.message?.content || '{}';\nlet ai;\ntry { ai = JSON.parse(raw); } catch { ai = { score: 50, tier: 'Warm', fit_reason: 'Manual review required.', red_flags: [], recommended_service: 'Discovery Call', draft_reply_subject: 'Quick question about your project', draft_reply_body: 'Thanks for reaching out! Would love to learn more.' }; }\nreturn {\n  json: {\n    ...lead,\n    score: Number(ai.score) || 0,\n    tier: ai.tier || 'Warm',\n    fit_reason: ai.fit_reason || '',\n    red_flags: Array.isArray(ai.red_flags) ? ai.red_flags.join('; ') : '',\n    recommended_service: ai.recommended_service || 'General Retainer',\n    draft_reply_subject: ai.draft_reply_subject || `Re: ${lead.company} inquiry`,\n    draft_reply_body: ai.draft_reply_body || '',\n    received_at: new Date().toISOString()\n  }\n};"
+      }
+    },
+    {
+      "id": "8a9c7ab4-5328-471b-99d9-0e8a33eff981",
+      "name": "Log Lead in Notion CRM",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        0
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "REPLACE_WITH_NOTION_CREDENTIAL_ID",
+          "name": "Notion Integration Token"
+        }
+      },
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_LEADS_DATABASE_ID",
+          "mode": "id"
+        },
+        "title": "={{ $json.company + ' — ' + $json.full_name }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Email|email",
+              "emailValue": "={{ $json.email }}"
+            },
+            {
+              "key": "Score|number",
+              "numberValue": "={{ $json.score }}"
+            },
+            {
+              "key": "Stage|select",
+              "selectValue": "={{ $json.tier === 'Hot' ? 'Qualified' : 'New Lead' }}"
+            },
+            {
+              "key": "Source|select",
+              "selectValue": "={{ $json.source }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "70184881-a8c1-4c58-8430-5fa041026c7e",
+      "name": "Is Hot Lead (>= 75)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "2223aeff-e6f9-4339-b067-83d9bff23fab",
+              "leftValue": "={{ $('Parse AI Qualification').item.json.score }}",
+              "rightValue": 75,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "19f94d7c-8292-470a-a04e-532e885ef48a",
+      "name": "Alert Slack #sales-leads",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1460,
+        -100
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL_ID",
+          "name": "Slack Bot Token"
+        }
+      },
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#sales-leads",
+          "mode": "name"
+        },
+        "text": "={{ `🔥 *Hot Lead (${$('Parse AI Qualification').item.json.score}/100)* — *${$('Parse AI Qualification').item.json.company}* (${$('Parse AI Qualification').item.json.full_name})\\n• Budget: ${$('Parse AI Qualification').item.json.budget} | Timeline: ${$('Parse AI Qualification').item.json.timeline}\\n• Fit: ${$('Parse AI Qualification').item.json.fit_reason}\\n• Recommended: ${$('Parse AI Qualification').item.json.recommended_service}` }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "0d63b5f3-c435-4ee5-a013-84cb9ec0e027",
+      "name": "Create Gmail Draft Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1460,
+        120
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
+        }
+      },
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $('Parse AI Qualification').item.json.draft_reply_subject }}",
+        "emailType": "text",
+        "message": "={{ $('Parse AI Qualification').item.json.draft_reply_body }}",
+        "options": {
+          "sendTo": "={{ $('Parse AI Qualification').item.json.email }}"
+        }
+      }
+    },
+    {
+      "id": "1a20a2d8-a544-41dc-bd05-d8e6edecf855",
+      "name": "Respond to Form Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1720,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ok', lead: $('Parse AI Qualification').item.json.company, score: $('Parse AI Qualification').item.json.score, tier: $('Parse AI Qualification').item.json.tier }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead Payload": {
+      "main": [
+        [
+          {
+            "node": "AI Qualify & Score Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Qualify & Score Lead": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Qualification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Qualification": {
+      "main": [
+        [
+          {
+            "node": "Log Lead in Notion CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Lead in Notion CRM": {
+      "main": [
+        [
+          {
+            "node": "Is Hot Lead (>= 75)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Hot Lead (>= 75)?": {
+      "main": [
+        [
+          {
+            "node": "Alert Slack #sales-leads",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create Gmail Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Gmail Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Slack #sales-leads": {
+      "main": [
+        [
+          {
+            "node": "Respond to Form Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Gmail Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond to Form Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "6063a21c-3143-4480-99bf-acf3716b7cb4",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "benchops-agency-ai-kit-v1"
+  },
+  "tags": [
+    {
+      "name": "BenchOps"
+    },
+    {
+      "name": "Agency AI Kit"
+    },
+    {
+      "name": "Lead Gen"
+    },
+    {
+      "name": "Free Lead Magnet"
+    }
+  ]
+}

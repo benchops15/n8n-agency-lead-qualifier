@@ -1,0 +1,23 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local env / secrets (never commit API keys or tokens)
+.env
+.env.*
+*.pem
+secrets/
+
+# n8n local data
+.n8n/
+node_modules/
+
+# Logs & temp
+*.log
+tmp/
